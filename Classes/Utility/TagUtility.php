@@ -54,6 +54,10 @@ class TagUtility
 
     protected function renderImageUrl(): string
     {
+        if ($this->imageUtility->getFile()->getStorage()->getDriverType() !== 'Local') {
+            return $this->imageUtility->getUrl();
+        }
+
         return $this->inlineSources && ($processedFile = $this->imageUtility->getLastProcessedFile()) && ($mimetype = $processedFile->getMimeType())
             ? sprintf('data:%s;base64,%s', $mimetype , base64_encode($processedFile->getContents()))
             : $this->imageUtility->getUrl();
