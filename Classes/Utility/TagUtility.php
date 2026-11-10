@@ -4,13 +4,21 @@ declare(strict_types=1);
 
 namespace Zeroseven\Pictureino\Utility;
 
+use Psr\Log\LoggerAwareInterface;
+use Psr\Log\LoggerAwareTrait;
+use TYPO3\CMS\Core\Log\LogManager;
+use TYPO3\CMS\Core\Resource\ProcessedFile;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3Fluid\Fluid\Core\ViewHelper\TagBuilder;
 use Zeroseven\Pictureino\Entity\AspectRatio;
 
-class TagUtility
+class TagUtility implements LoggerAwareInterface
 {
+    use LoggerAwareTrait;
+
     protected const PLACEHOLDER_PARAMETERS = '-quality 40';
+    protected const MAX_INLINE_BYTES = 32768;
+    protected const FALLBACK_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
     protected string $config;
     protected ImageUtility $imageUtility;
@@ -20,6 +28,7 @@ class TagUtility
     protected ?string $alt = null;
     protected ?string $class = null;
     protected bool $inlineSources = false;
+    private array $reportedInlineFailures = [];
 
     public function __construct(string $config, ImageUtility $imageUtility, AspectRatioUtility $aspectRatioUtility)
     {
@@ -54,16 +63,70 @@ class TagUtility
 
     protected function renderImageUrl(): string
     {
-        return $this->inlineSources && ($processedFile = $this->imageUtility->getLastProcessedFile()) && ($mimetype = $processedFile->getMimeType())
-            ? sprintf('data:%s;base64,%s', $mimetype , base64_encode($processedFile->getContents()))
-            : $this->imageUtility->getUrl();
+        if (!$this->inlineSources || !($processedFile = $this->imageUtility->getLastProcessedFile())) {
+            return $this->imageUtility->getUrl();
+        }
+
+        try {
+            if (!$processedFile->exists()) {
+                return $this->renderInlineFallback($processedFile, 'File is missing');
+            }
+
+            $size = $processedFile->getSize();
+            if ($size <= 0 || $size > static::MAX_INLINE_BYTES) {
+                return $this->renderInlineFallback($processedFile, 'File size is outside the inline limit', $size);
+            }
+
+            $mimeType = $processedFile->getMimeType();
+            if (!str_starts_with($mimeType, 'image/')) {
+                return $this->renderInlineFallback($processedFile, 'File is not an image', $size);
+            }
+
+            // Size metadata can be stale after a file replacement. Bound the actual read too.
+            $contents = @file_get_contents($processedFile->getForLocalProcessing(false), false, null, 0, static::MAX_INLINE_BYTES + 1);
+            if (false === $contents || '' === $contents) {
+                return $this->renderInlineFallback($processedFile, 'File could not be read', $size);
+            }
+            if (strlen($contents) > static::MAX_INLINE_BYTES) {
+                return $this->renderInlineFallback($processedFile, 'File contents exceed the inline limit', $size);
+            }
+
+            return sprintf('data:%s;base64,%s', $mimeType, base64_encode($contents));
+        } catch (\Throwable $exception) {
+            return $this->renderInlineFallback($processedFile, get_class($exception) . ': ' . $exception->getMessage());
+        }
+    }
+
+    protected function renderInlineFallback(ProcessedFile $processedFile, string $reason, ?int $size = null): string
+    {
+        $key = $processedFile->getUid() . ':' . $processedFile->getOriginalFile()->getUid() . ':' . $reason;
+        if (!isset($this->reportedInlineFailures[$key])) {
+            $this->reportedInlineFailures[$key] = true;
+            try {
+                $this->logger ??= GeneralUtility::makeInstance(LogManager::class)->getLogger(self::class);
+                $this->logger->error('Rejected unsafe Pictureino inline placeholder: {reason}', [
+                    'reason' => $reason,
+                    'original_uid' => $processedFile->getOriginalFile()->getUid(),
+                    'processed_uid' => $processedFile->getUid(),
+                    'file_size' => $size,
+                    'inline_limit' => static::MAX_INLINE_BYTES,
+                    'processing_instructions' => array_intersect_key($processedFile->getProcessingConfiguration(), array_flip([
+                        'width', 'height', 'maxWidth', 'maxHeight', 'fileExtension',
+                    ])),
+                ]);
+            } catch (\Throwable) {
+                // An unavailable log writer must not prevent rendering the lightweight fallback.
+            }
+        }
+
+        return static::FALLBACK_IMAGE;
     }
 
     protected function renderSource(int $breakpoint, AspectRatio $ratio, int $width): string
     {
         $height = $width ? $ratio->getHeight($width) : null;
         $this->imageUtility->processImage($width, $height, null, [
-            'additionalParameters' => self::PLACEHOLDER_PARAMETERS
+            'additionalParameters' => self::PLACEHOLDER_PARAMETERS,
         ]);
 
         $source = GeneralUtility::makeInstance(TagBuilder::class, 'source');
@@ -85,7 +148,7 @@ class TagUtility
         $height = $width && $firstAspect ? $firstAspect->getHeight($width) : null;
 
         $this->imageUtility->processImage($width, $height, null, [
-            'additionalParameters' => self::PLACEHOLDER_PARAMETERS
+            'additionalParameters' => self::PLACEHOLDER_PARAMETERS,
         ]);
 
         $img = GeneralUtility::makeInstance(TagBuilder::class, 'img');
