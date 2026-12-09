@@ -38,6 +38,7 @@ class PictureinoWrap extends HTMLElement {
   private size!: ElementSize
   private cache: { [key: string]: ImageResponse } = {}
   private abortController: AbortController | null = null
+  private imageListeners: AbortController | null = null
 
   constructor() {
     super()
@@ -106,41 +107,61 @@ class PictureinoWrap extends HTMLElement {
   }
 
   private updateSource(): void {
-    const loaded = (): void => {
-      delete this.dataset.loading
-    }
-
     // If the image is narrower than 50px or has no height, we can keep its fallback image.
     // The persistent ResizeObserver will still be active and will trigger a load if the element grows later.
     if (this.size.width <= 50 || this.size.height <= 0) {
-        return
+      return
     }
 
     this.getRequestUri().then((uri: string) => {
-      if (this.cache[uri]) {
-        const result = this.cache[uri];
-        const sourceKey = this.getSourceKey(result.view)
-        sourceKey ? this.updateSourceTag(sourceKey, result) : this.updateImage(result)
+      // Cancel the previous request, so it cannot replace the image of the current size
+      this.abortController?.abort()
+      this.abortController = new AbortController()
+
+      const cached = this.cache[uri]
+      cached ? this.showResult(uri, cached, this.abortController.signal) : this.requestImage(uri, this.abortController.signal)
+    })
+  }
+
+  private finishLoading(): void {
+    delete this.dataset.loading
+  }
+
+  private requestImage(uri: string, signal: AbortSignal, reload = false): void {
+    this.loader.requestImage(uri, signal, reload).then((result: ImageResponse) => {
+      this.cache[uri] = result // Store result in cache
+      this.showResult(uri, result, signal, reload)
+    }).catch(error => {
+      if (error.name !== 'AbortError') {
+        setTimeout(() => this.finishLoading(), 1000)
+      }
+    })
+  }
+
+  private showResult(uri: string, result: ImageResponse, signal: AbortSignal, reload = false): void {
+    const sourceKey = this.getSourceKey(result.view)
+    sourceKey ? this.updateSourceTag(sourceKey, result) : this.updateImage(result)
+
+    // Only the latest result may react to load and error events of the image
+    this.imageListeners?.abort()
+    const listeners = this.imageListeners = new AbortController()
+
+    this.image.addEventListener('load', () => {
+      listeners.abort()
+      this.finishLoading()
+    }, {signal: listeners.signal})
+
+    this.image.addEventListener('error', () => {
+      listeners.abort()
+      delete this.cache[uri]
+
+      if (signal.aborted) {
         return
       }
 
-      if (this.abortController) {
-        this.abortController.abort()
-      }
-      this.abortController = new AbortController()
-
-      this.loader.requestImage(uri, this.abortController.signal).then((result: ImageResponse) => {
-        this.cache[uri] = result; // Store result in cache
-        const sourceKey = this.getSourceKey(result.view)
-        sourceKey ? this.updateSourceTag(sourceKey, result) : this.updateImage(result)
-
-        this.image.addEventListener('load', loaded, {once: true})
-      }).catch(error => {
-        if (error.name !== 'AbortError') {
-          setTimeout(loaded, 1000)
-        }
-      })
-    })
+      // The browser may have cached a response whose processed image has been removed since. Ask the server once more.
+      reload ? this.finishLoading() : this.requestImage(uri, signal, true)
+    }, {signal: listeners.signal})
   }
 
   private collectSources(): void {

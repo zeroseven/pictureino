@@ -76,6 +76,18 @@ class ImageUtility
         return null;
     }
 
+    /**
+     * Short hash of the file content and its crop settings. Part of the request config, so browsers do not reuse
+     * cached image requests after the file has been replaced or the crop/focus area has been changed.
+     */
+    public function getRevision(): string
+    {
+        return substr(md5(json_encode([
+            $this->file->getSha1(),
+            $this->file instanceof FileReference && $this->file->hasProperty('crop') ? $this->file->getProperty('crop') : null,
+        ])), 0, 8);
+    }
+
     public function setCropVariant(string $cropVariant): self
     {
         $this->cropVariant = $cropVariant;

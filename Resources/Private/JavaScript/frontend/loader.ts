@@ -1,8 +1,8 @@
 import {ImageResponse} from './types'
 
 export class Loader {
-  public requestImage(url: string, signal: AbortSignal): Promise<ImageResponse> {
-    return fetch(url, { signal })
+  public requestImage(url: string, signal: AbortSignal, reload = false): Promise<ImageResponse> {
+    return fetch(url, {signal, cache: reload ? 'reload' : 'default'})
       .then(async response => {
         const data = await response.json()
 

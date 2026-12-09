@@ -91,6 +91,18 @@ No, the responsive image optimization starts immediately with no setup required.
 
 Yes, JavaScript is required. The concept is designed so that images dynamically report their optimal size to TYPO3 directly from the frontend. Without JavaScript, this functionality cannot be achieved.
 
+### Why is the preview visible again on reloads?
+
+The browser asks TYPO3 for the matching image size before it shows the sharp image. These answers may be cached by the browser (`private`) for `pictureino.cacheLifetime` seconds (default: one day), so reloads and revisits skip the request. The default TYPO3 `.htaccess` adds `Cache-Control: max-age=0` to all JSON responses (`ExpiresByType application/json`), which prevents this. Exclude the image requests in your `.htaccess`:
+
+```apache
+<IfModule mod_expires.c>
+	<If "%{THE_REQUEST} =~ m#^\S+ /-/pictureino/img/#">
+		ExpiresActive Off
+	</If>
+</IfModule>
+```
+
 ### Can I use this with content blocks?
 
 Yes, you can add the custom TCA field `aspect_ratio` to your content blocks.
