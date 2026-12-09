@@ -74,14 +74,20 @@ class ImageRequest implements MiddlewareInterface
     {
         $cacheLifetime = (int) ($this->settingsUtility->get('cacheLifetime') ?? static::DEFAULT_CACHE_LIFETIME);
 
-        // Fallback sizes of exceeded rate limits must not stick in browsers or shared caches.
+        // Fallback sizes of exceeded rate limits must not stick in the browser cache.
         if ($cacheLifetime <= 0 || $this->settingsUtility->isDebug() || $this->metricsUtility->limitExceeded()) {
             return static::REQUEST_HEADERS;
         }
 
-        // The request path contains every input of the response, so browsers can reuse it on reloads and revisits.
+        // Only cache when the file and crop still match the revision in the request path (e.g. not for pages
+        // rendered before a crop change), so the cached answer belongs to exactly this URL.
+        if (($this->configRequest->getConfig()['revision'] ?? null) !== $this->imageUtiltiy->getRevision()) {
+            return static::REQUEST_HEADERS;
+        }
+
+        // "private": TYPO3 may add session cookies to this response, so shared caches must not store it.
         return array_replace(static::REQUEST_HEADERS, [
-            'cache-control' => 'public, max-age=' . $cacheLifetime,
+            'cache-control' => 'private, max-age=' . $cacheLifetime,
         ]);
     }
 

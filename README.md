@@ -93,7 +93,7 @@ Yes, JavaScript is required. The concept is designed so that images dynamically 
 
 ### Why is the preview visible again on reloads?
 
-The browser asks TYPO3 for the matching image size before it shows the sharp image. These answers may be cached by the browser for `pictureino.cacheLifetime` seconds (default: one day), so reloads and revisits skip the request. The default TYPO3 `.htaccess` adds `Cache-Control: max-age=0` to all JSON responses (`ExpiresByType application/json`), which prevents this. Exclude the image requests in your `.htaccess`:
+The browser asks TYPO3 for the matching image size before it shows the sharp image. These answers may be cached by the browser (`private`) for `pictureino.cacheLifetime` seconds (default: one day), so reloads and revisits skip the request. The default TYPO3 `.htaccess` adds `Cache-Control: max-age=0` to all JSON responses (`ExpiresByType application/json`), which prevents this. Exclude the image requests in your `.htaccess`:
 
 ```apache
 <IfModule mod_expires.c>
