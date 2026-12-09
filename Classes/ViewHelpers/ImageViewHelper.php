@@ -92,6 +92,8 @@ class ImageViewHelper extends AbstractViewHelper
             ]);
         }
 
+        $configRequest->addConfig('revision', $this->imageUtility->getRevision());
+
         if (null !== $this->arguments['retina']) {
             $configRequest->addConfig('retina', (bool) $this->arguments['retina']);
         }

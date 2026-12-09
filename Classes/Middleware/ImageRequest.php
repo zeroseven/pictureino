@@ -23,6 +23,8 @@ class ImageRequest implements MiddlewareInterface
         'x-robots' => 'noindex, nofollow',
     ];
 
+    protected const DEFAULT_CACHE_LIFETIME = 86400;
+
     protected ?ConfigRequest $configRequest = null;
     protected ?ImageUtility $imageUtiltiy = null;
     protected ?MetricsUtility $metricsUtility = null;
@@ -68,6 +70,21 @@ class ImageRequest implements MiddlewareInterface
         return false;
     }
 
+    protected function getResponseHeaders(): array
+    {
+        $cacheLifetime = (int) ($this->settingsUtility->get('cacheLifetime') ?? static::DEFAULT_CACHE_LIFETIME);
+
+        // Fallback sizes of exceeded rate limits must not stick in browsers or shared caches.
+        if ($cacheLifetime <= 0 || $this->settingsUtility->isDebug() || $this->metricsUtility->limitExceeded()) {
+            return static::REQUEST_HEADERS;
+        }
+
+        // The request path contains every input of the response, so browsers can reuse it on reloads and revisits.
+        return array_replace(static::REQUEST_HEADERS, [
+            'cache-control' => 'public, max-age=' . $cacheLifetime,
+        ]);
+    }
+
     protected function processImage(): array
     {
         $pixelDensity = $this->isRetina() ? 2 : 1;
@@ -110,7 +127,7 @@ class ImageRequest implements MiddlewareInterface
 
                 $this->metricsUtility->limitExceeded() || $this->logUtility->log();
 
-                return new JsonResponse($data, 200, static::REQUEST_HEADERS);
+                return new JsonResponse($data, 200, $this->getResponseHeaders());
             }
         } catch (\InvalidArgumentException $e) {
             return $this->returnErrorResponse($e->getMessage(), $e->getCode());

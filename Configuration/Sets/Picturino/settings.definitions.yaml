@@ -33,3 +33,9 @@ settings:
     category: Pictureino.settings
     label: 'Root Margin'
     description: 'The rootMargin of the IntersectionObserver. This is used to load images before they enter the viewport. The default value is "0px".  (Unit: px or %)'
+  pictureino.cacheLifetime:
+    type: int
+    default: 86400
+    category: Pictureino.settings
+    label: 'Cache lifetime of image requests (seconds)'
+    description: 'How long browsers may reuse the answer of an image request on reloads and revisits. Error responses, debug mode and responses of exceeded rate limits are never cached. Changed settings apply once cached answers have expired. Set to 0 to disable caching. The default value is 86400 (1 day).'
